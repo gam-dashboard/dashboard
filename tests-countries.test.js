@@ -23,6 +23,16 @@ test('aggregateCountries groups by country code, counts distinct projects, and s
   ]);
 });
 
+test('aggregateCountries merges name-only rows into the coded entry for the same country', () => {
+  const rows = [
+    { post_id: '1', latitude: 1, longitude: 1, country: 'Iraq', country_code: 'IQ' },
+    { post_id: '2', latitude: 1, longitude: 1, country: 'iraq', country_code: '' },
+  ];
+  assert.deepEqual(aggregateCountries(rows), [
+    { country: 'Iraq', countryCode: 'IQ', projectCount: 2, locationCount: 2 },
+  ]);
+});
+
 test('aggregateCountries orders by project count before name', () => {
   const rows = [
     { post_id: 'a', latitude: 1, longitude: 1, country: 'Zed', country_code: 'ZZ' },

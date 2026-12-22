@@ -8,7 +8,7 @@ import unCivicCsvUrl from '../data/un_civic_2024.csv?url';
 import locationsCsvUrl from '../data/locations.csv?url';
 import projectCategoriesCsvUrl from '../data/project_categories.csv?url';
 import React, { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
-import { fetchCompatibleProjectsFromApi, isProjectApiEnabled } from '../utils/projectApi';
+import { fetchCompatibleProjectsFromApi, fetchCountriesFromApi, isProjectApiEnabled } from '../utils/projectApi';
 
 // New: configuration interface for MapView so the same component can be reused for multiple pages
 export type MapViewConfig = {
@@ -261,6 +261,14 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
   const popupRef = useRef<maplibregl.Popup | null>(null);
 
   const [projects, setProjects] = useState<Map<string, Project>>(new Map());
+  const [dbCountryTotal, setDbCountryTotal] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCountriesFromApi()
+      .then((result) => { if (!cancelled && result.configured) setDbCountryTotal(result.countries.length); })
+      .catch(() => { /* leave total unset; the countries list shows the error */ });
+    return () => { cancelled = true; };
+  }, []);
   const projectsRef = useRef<Map<string, Project>>(projects);
   useEffect(() => { projectsRef.current = projects; }, [projects]);
 
@@ -1088,13 +1096,12 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
     return out;
   };
 
-  const { totalCountriesCount, showingCountriesCount } = useMemo(() => {
-    const totalSet = new Set<string>();
+  const showingCountriesCount = useMemo(() => {
     const showSet = new Set<string>();
-    projects.forEach(p => extractCountries(p).forEach(c => totalSet.add(c.toLowerCase())));
     filteredProjects.forEach(p => extractCountries(p).forEach(c => showSet.add(c.toLowerCase())));
-    return { totalCountriesCount: totalSet.size, showingCountriesCount: showSet.size };
-  }, [projects, filteredProjects]);
+    return showSet.size;
+  }, [filteredProjects]);
+  const totalCountriesCount = dbCountryTotal ?? 0;
 
   const totalCount = useMemo(
     () => Array.from(projects.values()).reduce((sum, p) => sum + p.locations.length, 0),
