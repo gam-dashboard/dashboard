@@ -1084,13 +1084,33 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
     }
   };
 
-  const extractCountries = (p: Project): string[] => {
-    const fromLocations = p.locations.map(l => l.country).filter(Boolean) as string[];
+  // Mirrors the server-side aggregateCountries key (api/_lib/project-store.js) so the
+  // "showing" count and the database total count the same countries.
+  const countryCodeByName = useMemo(() => {
+    const map = new Map<string, string>();
+    projects.forEach(p => p.locations.forEach(l => {
+      const name = l.country?.trim().toLowerCase();
+      const code = l.country_code?.trim().toUpperCase();
+      if (name && code && !map.has(name)) map.set(name, code);
+    }));
+    return map;
+  }, [projects]);
+
+  const countryKey = (name?: string, code?: string): string => {
+    const normalizedName = name?.trim().toLowerCase() ?? '';
+    const normalizedCode = code?.trim().toUpperCase() ?? '';
+    return normalizedCode || countryCodeByName.get(normalizedName) || normalizedName;
+  };
+
+  const extractCountryKeys = (p: Project): string[] => {
+    const fromLocations = p.locations
+      .filter(l => l.country || l.country_code)
+      .map(l => countryKey(l.country, l.country_code));
     if (fromLocations.length) return fromLocations;
     const out: string[] = [];
     for (const k of Object.keys(p.row)) {
       if (/country/i.test(k) && p.row[k]) {
-        out.push(...String(p.row[k]).split(/[,;|]+/).map(x => x.trim()).filter(Boolean));
+        out.push(...String(p.row[k]).split(/[,;|]+/).map(x => countryKey(x.trim())).filter(Boolean));
       }
     }
     return out;
@@ -1098,9 +1118,9 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
 
   const showingCountriesCount = useMemo(() => {
     const showSet = new Set<string>();
-    filteredProjects.forEach(p => extractCountries(p).forEach(c => showSet.add(c.toLowerCase())));
+    filteredProjects.forEach(p => extractCountryKeys(p).forEach(k => showSet.add(k)));
     return showSet.size;
-  }, [filteredProjects]);
+  }, [filteredProjects, countryCodeByName]);
   const totalCountriesCount = dbCountryTotal ?? 0;
 
   const totalCount = useMemo(
