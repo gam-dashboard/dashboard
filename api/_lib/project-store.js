@@ -64,7 +64,7 @@ export async function listProjects(options = {}) {
   const postIds = parsePostIds(options.postIds);
   const formIds = parseFormIds(options.formIds);
   const includeRaw = options.includeRaw === true;
-  const limit = parseLimit(options.limit, 500);
+  const limit = parseLimit(options.limit, 1000);
 
   if (Array.isArray(formIds) && formIds.length === 0) return [];
 
