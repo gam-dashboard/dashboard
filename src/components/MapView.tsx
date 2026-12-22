@@ -82,6 +82,18 @@ type MarkerChooserState = {
 };
 
 const markerIdentityKey = ({ postId, locationId }: MarkerIdentity): string => `${postId}::${locationId}`;
+// Names made only of Latin letters, digits and punctuation (no Arabic, Cyrillic, etc.).
+const LATIN_NAME_PATTERN = /^[\p{Script=Latin}\p{Script=Common}\p{Mark}]+$/u;
+const regionDisplayNames =
+  typeof Intl !== 'undefined' && 'DisplayNames' in Intl ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+const englishRegionName = (code: string): string | undefined => {
+  try {
+    const name = regionDisplayNames?.of(code);
+    return name && name !== code ? name : undefined;
+  } catch {
+    return undefined;
+  }
+};
 const markerLocationIdentity = (location: ProjectLocation): string =>
   String(location.id || `${location.position[0]}:${location.position[1]}`);
 const markerIdentityFromMarker = (marker: ProjectMarker): MarkerIdentity => ({
@@ -717,12 +729,19 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
   }, [projects]);
 
   const countryNameByCode = useMemo(() => {
-    const map = new Map<string, string>();
+    const latinNameByCode = new Map<string, string>();
+    const anyNameByCode = new Map<string, string>();
     projects.forEach(p => p.locations.forEach(l => {
       const name = l.country?.trim();
       const code = l.country_code?.trim().toUpperCase();
-      if (name && code && !map.has(code)) map.set(code, name);
+      if (!name || !code) return;
+      if (!anyNameByCode.has(code)) anyNameByCode.set(code, name);
+      if (!latinNameByCode.has(code) && LATIN_NAME_PATTERN.test(name)) latinNameByCode.set(code, name);
     }));
+    const map = new Map<string, string>();
+    anyNameByCode.forEach((fallback, code) => {
+      map.set(code, latinNameByCode.get(code) ?? englishRegionName(code) ?? fallback);
+    });
     return map;
   }, [projects]);
 
