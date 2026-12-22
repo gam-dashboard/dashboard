@@ -180,11 +180,19 @@ const cleanText = (value) => String(value ?? '').trim();
 export function aggregateCountries(rows) {
   const byKey = new Map();
 
+  // Resolve country names to codes so name-only rows merge with coded rows for the same country.
+  const codeByName = new Map();
+  for (const row of rows) {
+    const name = cleanText(row.country).toLowerCase();
+    const code = cleanText(row.country_code).toUpperCase();
+    if (name && code && !codeByName.has(name)) codeByName.set(name, code);
+  }
+
   for (const row of rows) {
     if (isPlaceholderLocation(row.latitude, row.longitude)) continue;
 
     const name = cleanText(row.country);
-    const code = cleanText(row.country_code).toUpperCase();
+    const code = cleanText(row.country_code).toUpperCase() || codeByName.get(name.toLowerCase()) || '';
     if (!name && !code) continue;
 
     const key = code || name.toLowerCase();
