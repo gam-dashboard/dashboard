@@ -308,7 +308,7 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
 
   const [locationInput, setLocationInput] = useState<string>('');
   const [selectedLocationFilters, setSelectedLocationFilters] = useState<
-    { label: string; city?: string; state?: string; country?: string }[]
+    { label: string; city?: string; state?: string; country?: string; countryCode?: string }[]
   >([]);
 
   const normLabel = (s: string) => String(s || '').trim().toLowerCase();
@@ -705,19 +705,72 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
     return () => clearTimeout(t);
   }, [searchQuery]);
 
+  // Country name variants sharing an ISO code are treated as the same country.
+  const countryCodeByName = useMemo(() => {
+    const map = new Map<string, string>();
+    projects.forEach(p => p.locations.forEach(l => {
+      const name = l.country?.trim().toLowerCase();
+      const code = l.country_code?.trim().toUpperCase();
+      if (name && code && !map.has(name)) map.set(name, code);
+    }));
+    return map;
+  }, [projects]);
+
+  const countryNameByCode = useMemo(() => {
+    const map = new Map<string, string>();
+    projects.forEach(p => p.locations.forEach(l => {
+      const name = l.country?.trim();
+      const code = l.country_code?.trim().toUpperCase();
+      if (name && code && !map.has(code)) map.set(code, name);
+    }));
+    return map;
+  }, [projects]);
+
+  const resolveCountryCode = (name?: string, code?: string): string =>
+    code?.trim().toUpperCase() || countryCodeByName.get(name?.trim().toLowerCase() ?? '') || '';
+
+  const matchesLocationFilter = (
+    l: ProjectLocation,
+    f: { city?: string; state?: string; country?: string; countryCode?: string }
+  ): boolean => {
+    const afCity = f.city?.toLowerCase();
+    const afState = f.state?.toLowerCase();
+    const afCountry = f.country?.toLowerCase();
+
+    const lc = (l.city || '').toLowerCase();
+    const ls = (l.state || '').toLowerCase();
+    const lco = (l.country || '').toLowerCase();
+
+    if (afCity && afCity !== lc) return false;
+    if (afState && afState !== ls) return false;
+    if (f.countryCode) {
+      const locationCode = resolveCountryCode(l.country, l.country_code);
+      if (locationCode) return locationCode === f.countryCode;
+    }
+    if (afCountry && afCountry !== lco) return false;
+    return true;
+  };
+
   // Build location suggestions including multiple granularities and prioritized
   const uniqueLocationOptions = useMemo(() => {
     const seen = new Set<string>();
-    type Opt = { label: string; city?: string; state?: string; country?: string; rank: number };
+    type Opt = { label: string; city?: string; state?: string; country?: string; countryCode?: string; rank: number };
     const out: Opt[] = [];
 
-    const addLabel = (lbl: string, city?: string, state?: string, country?: string, rank = 10) => {
+    const addLabel = (
+      lbl: string,
+      city?: string,
+      state?: string,
+      country?: string,
+      rank = 10,
+      countryCode?: string
+    ) => {
       if (!lbl) return;
       const n = normLabel(lbl);
       if (!n) return;
       if (!seen.has(n)) {
         seen.add(n);
-        out.push({ label: lbl, city, state, country, rank });
+        out.push({ label: lbl, city, state, country, countryCode, rank });
       }
     };
 
@@ -725,7 +778,10 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
       for (const loc of p.locations) {
         const city = loc.city?.trim();
         const state = loc.state?.trim();
-        const country = loc.country?.trim();
+        const rawCountry = loc.country?.trim();
+        const countryCode = resolveCountryCode(rawCountry, loc.country_code) || undefined;
+        // Suggest the full name for the code so variant spellings share one option.
+        const country = (countryCode && countryNameByCode.get(countryCode)) || rawCountry;
 
         // rank: lower = broader first
         // country-only -> rank 0
@@ -734,10 +790,10 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
         // city+state+country -> rank 3
         // display_name / coords -> rank 4
 
-        if (country) addLabel(`${country}`, undefined, undefined, country, 0);
-        if (state && country) addLabel(`${state}, ${country}`, undefined, state, country, 1);
-        if (city && country) addLabel(`${city}, ${country}`, city, undefined, country, 2);
-        if (city && state && country) addLabel(`${city}, ${state}, ${country}`, city, state, country, 3);
+        if (country) addLabel(`${country}`, undefined, undefined, country, 0, countryCode);
+        if (state && country) addLabel(`${state}, ${country}`, undefined, state, country, 1, countryCode);
+        if (city && country) addLabel(`${city}, ${country}`, city, undefined, country, 2, countryCode);
+        if (city && state && country) addLabel(`${city}, ${state}, ${country}`, city, state, country, 3, countryCode);
 
         if (!city && !state && !country && loc.display_name) addLabel(loc.display_name, undefined, undefined, undefined, 4);
         if (!city && !state && !country && !loc.display_name) addLabel(`${loc.position[1]}, ${loc.position[0]}`, undefined, undefined, undefined, 4);
@@ -749,8 +805,8 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
       return String(a.label).localeCompare(String(b.label));
     });
 
-    return out.map(o => ({ label: o.label, city: o.city, state: o.state, country: o.country }));
-  }, [projects]);
+    return out.map(o => ({ label: o.label, city: o.city, state: o.state, country: o.country, countryCode: o.countryCode }));
+  }, [projects, countryCodeByName, countryNameByCode]);
 
   const findMatchingLocationOption = (value: string) => {
     const normalizedInput = normLabel(value);
@@ -811,22 +867,9 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
       if (providingResourceFilterActive && !p.providingResources.some((resource) => activeProvidingResources.includes(resource))) return false;
 
       if (selectedLocationFilters.length > 0) {
-        const hasMatch = p.locations.some(l => {
-          return selectedLocationFilters.some(f => {
-            const afCity = f.city?.toLowerCase();
-            const afState = f.state?.toLowerCase();
-            const afCountry = f.country?.toLowerCase();
-
-            const lc = (l.city || '').toLowerCase();
-            const ls = (l.state || '').toLowerCase();
-            const lco = (l.country || '').toLowerCase();
-
-            if (afCity && afCity !== lc) return false;
-            if (afState && afState !== ls) return false;
-            if (afCountry && afCountry !== lco) return false;
-            return true;
-          });
-        });
+        const hasMatch = p.locations.some(l =>
+          selectedLocationFilters.some(f => matchesLocationFilter(l, f))
+        );
         if (!hasMatch) return false;
       }
 
@@ -843,7 +886,7 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
     debouncedQuery,
     activeCity,
     selectedLocationFilters,
-    config?.showGoals,
+    countryCodeByName,    config?.showGoals,
     config?.showResourceFilters,
   ]);
 
@@ -858,27 +901,12 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
 
       // Filter locations based on selected location filters
       if (selectedLocationFilters.length > 0) {
-        locs = locs.filter(l => {
-          return selectedLocationFilters.some(f => {
-            const afCity = f.city?.toLowerCase();
-            const afState = f.state?.toLowerCase();
-            const afCountry = f.country?.toLowerCase();
-
-            const lc = (l.city || '').toLowerCase();
-            const ls = (l.state || '').toLowerCase();
-            const lco = (l.country || '').toLowerCase();
-
-            if (afCity && afCity !== lc) return false;
-            if (afState && afState !== ls) return false;
-            if (afCountry && afCountry !== lco) return false;
-            return true;
-          });
-        });
+        locs = locs.filter(l => selectedLocationFilters.some(f => matchesLocationFilter(l, f)));
       }
 
       return locs.map((location) => ({ project, location }));
     });
-  }, [filteredProjects, activeCity, selectedLocationFilters]);
+  }, [filteredProjects, activeCity, selectedLocationFilters, countryCodeByName]);
 
   // keep a ref with the latest markers so applyGeojson never reads a stale closure
   const filteredMarkersRef = useRef<ProjectMarker[]>(filteredMarkers);
@@ -1086,16 +1114,6 @@ export default function MapView({ config }: { config?: MapViewConfig }): JSX.Ele
 
   // Mirrors the server-side aggregateCountries key (api/_lib/project-store.js) so the
   // "showing" count and the database total count the same countries.
-  const countryCodeByName = useMemo(() => {
-    const map = new Map<string, string>();
-    projects.forEach(p => p.locations.forEach(l => {
-      const name = l.country?.trim().toLowerCase();
-      const code = l.country_code?.trim().toUpperCase();
-      if (name && code && !map.has(name)) map.set(name, code);
-    }));
-    return map;
-  }, [projects]);
-
   const countryKey = (name?: string, code?: string): string => {
     const normalizedName = name?.trim().toLowerCase() ?? '';
     const normalizedCode = code?.trim().toUpperCase() ?? '';
