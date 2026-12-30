@@ -177,6 +177,19 @@ export async function listProjects(options = {}) {
 
 const cleanText = (value) => String(value ?? '').trim();
 
+const englishRegionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+
+// Prefer the English name for an ISO code so stored names in other languages don't leak into the UI.
+function englishCountryName(code, fallback) {
+  if (!/^[A-Z]{2}$/.test(code)) return fallback;
+  try {
+    const name = englishRegionNames.of(code);
+    return name && name !== code && name !== 'Unknown Region' ? name : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function aggregateCountries(rows) {
   const byKey = new Map();
 
@@ -197,7 +210,7 @@ export function aggregateCountries(rows) {
 
     const key = code || name.toLowerCase();
     const entry = byKey.get(key) || {
-      country: name || code,
+      country: code ? englishCountryName(code, name || code) : name,
       countryCode: code || undefined,
       projectIds: new Set(),
       locationCount: 0,

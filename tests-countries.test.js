@@ -33,6 +33,15 @@ test('aggregateCountries merges name-only rows into the coded entry for the same
   ]);
 });
 
+test('aggregateCountries uses English names derived from country codes', () => {
+  const rows = [
+    { post_id: '1', latitude: 1, longitude: 1, country: 'العراق', country_code: 'IQ' },
+    { post_id: '2', latitude: 1, longitude: 1, country: 'Kenia', country_code: 'KE' },
+    { post_id: '3', latitude: 1, longitude: 1, country: 'Unknown', country_code: 'ZZ' },
+  ];
+  assert.deepEqual(aggregateCountries(rows).map((entry) => entry.country).sort(), ['Iraq', 'Kenya', 'Unknown']);
+});
+
 test('aggregateCountries orders by project count before name', () => {
   const rows = [
     { post_id: 'a', latitude: 1, longitude: 1, country: 'Zed', country_code: 'ZZ' },
